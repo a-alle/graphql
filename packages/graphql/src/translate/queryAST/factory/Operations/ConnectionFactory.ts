@@ -259,6 +259,7 @@ export class ConnectionFactory {
                 resolveTreeGroupBy: resolveTreeGroupBy[0],
                 context,
                 operation,
+                resolveTree,
             });
         }
 
@@ -377,11 +378,13 @@ export class ConnectionFactory {
         resolveTreeGroupBy,
         context,
         operation,
+        resolveTree,
     }: {
         target: ConcreteEntityAdapter;
         resolveTreeGroupBy: ResolveTree;
         context: Neo4jGraphQLTranslationContext;
         operation: ConnectionReadOperation;
+        resolveTree: ResolveTree;
     }): void {
         const groupBy = this.groupByFactory.createGroupByField({
             resolveTree: resolveTreeGroupBy,
@@ -453,7 +456,6 @@ export class ConnectionFactory {
                 resolveTree: resolveTreeAggregate,
                 context,
                 groupByMode: true,
-                // extraWhereArgs: whereArgs,
             });
 
             const aggregationField = new ConnectionAggregationField({
@@ -481,6 +483,35 @@ export class ConnectionFactory {
                 });
                 operation.addAuthFilters(...authFilters);
             }
+        }
+
+        const options: Pick<ConnectionQueryArgs, "first" | "after" | "sort"> | undefined = resolveTree.args;
+
+        const first = options?.first;
+        const sort = options?.sort;
+
+        const afterArg = options?.after;
+        const offset = isString(afterArg) ? cursorToOffset(afterArg) + 1 : undefined;
+
+        if (first || offset) {
+            const pagination = this.queryASTFactory.sortAndPaginationFactory.createPagination({
+                limit: first,
+                offset,
+            });
+            if (pagination) {
+                groupBy.addPagination(pagination);
+            }
+        }
+
+        if (sort) {
+            sort.forEach((options) => {
+                const sort = this.queryASTFactory.sortAndPaginationFactory.createConnectionSortFields(
+                    options,
+                    target,
+                    context
+                );
+                groupBy.addSort(sort);
+            });
         }
 
         operation.setGroupByFields([groupBy]);

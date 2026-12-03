@@ -8,10 +8,6 @@ import { type QueryASTContext } from "../QueryASTContext";
 import { EntitySelection, type SelectionClause } from "./EntitySelection";
 
 export class UnwindSelection extends EntitySelection {
-    constructor() {
-        super();
-    }
-
     public apply(context: QueryASTContext): {
         nestedContext: QueryASTContext<Cypher.Node>;
         selection: SelectionClause;

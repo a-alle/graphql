@@ -277,6 +277,11 @@ describe("Group By Directive - Top Level", () => {
         const query = /* GraphQL */ `
             query {
                 moviesConnection(first: 2) {
+                    edges {
+                        node {
+                            title
+                        }
+                    }
                     groupBy(fields: { released: true }) {
                         aggregate {
                             count {
@@ -292,6 +297,10 @@ describe("Group By Directive - Top Level", () => {
                             node {
                                 title
                             }
+                        }
+                        values {
+                            released
+                            other
                         }
                     }
                 }
@@ -309,30 +318,36 @@ describe("Group By Directive - Top Level", () => {
               WITH edge.node AS this0
               WITH *
               LIMIT $param0
-              RETURN collect({node: {__id: elementId(this0), __resolveType: 'Movie'}}) AS var1
+              RETURN collect({node: {title: this0.title, __resolveType: 'Movie'}}) AS var1
             }
             WITH *, COLLECT {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH this0.released AS released, {edges: collect({node: {title: this0.title}}), values: {}, aggregate: collect({node: this0})} AS var2
-                CALL (var2) {
+                WITH this0.released AS released, collect({node: this0}) AS groupedNodes
+                WITH released, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                WITH released, {edges: groupedEdges, values: {released: released}, aggregate: groupedNodes} AS var3
+                CALL (var3) {
                   WITH *
-                  RETURN {nodes: size(var2.aggregate)} AS var3
+                  RETURN {nodes: size(var3.aggregate)} AS var4
                 }
-                CALL (var2) {
-                  UNWIND var2.aggregate AS edge
+                CALL (var3) {
+                  UNWIND var3.aggregate AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var4
+                  RETURN {longest: head(list)} AS var5
                 }
-                RETURN var2 { .*, aggregate: {count: var3, node: {title: var4}} } AS var2
+                RETURN var3 { .*, aggregate: {count: var4, node: {title: var5}} } AS var3
               }
-              RETURN var2
-            } AS var2
-            RETURN {edges: var1, groupBy: var2} AS this"
+              RETURN var3
+            } AS var3
+            RETURN {edges: var1, groupBy: var3} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`

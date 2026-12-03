@@ -787,11 +787,6 @@ describe("@groupBy directive top level", () => {
                                     title: "The Matrix",
                                 },
                             },
-                            {
-                                node: {
-                                    title: "Toy Story",
-                                },
-                            },
                         ]),
                         aggregate: {
                             count: { nodes: 2 },
