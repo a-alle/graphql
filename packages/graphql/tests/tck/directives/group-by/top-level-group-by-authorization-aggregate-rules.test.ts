@@ -103,11 +103,17 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                RETURN this0.released AS released, this0.other AS other, {edges: collect({node: {__id: elementId(this0)}}), values: {released: this0.released, other: this0.other}} AS var5
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var5
+                  WITH var5.node AS this0
+                  RETURN {node: {__id: elementId(this0)}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var6
               }
-              RETURN var5
-            } AS var5
-            RETURN {edges: var4, groupBy: var5} AS this"
+              RETURN var6
+            } AS var6
+            RETURN {edges: var4, groupBy: var6} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -172,11 +178,19 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                RETURN this0.released AS released, this0.other AS other, {edges: collect({node: {title: this0.title}}), values: {}} AS var8
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var8
+                  WITH var8.node AS this0
+                  WITH *
+                  LIMIT $param4
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var9
               }
-              RETURN var8
-            } AS var8
-            RETURN {edges: var7, totalCount: totalCount, groupBy: var8} AS this"
+              RETURN var9
+            } AS var9
+            RETURN {edges: var7, totalCount: totalCount, groupBy: var9} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -185,6 +199,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 \\"param1\\": 2,
                 \\"isAuthenticated\\": false,
                 \\"param3\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -231,11 +249,19 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                RETURN this0.released AS released, this0.other AS other, {edges: collect({node: {title: this0.title}}), values: {}} AS var5
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var5
+                  WITH var5.node AS this0
+                  WITH *
+                  LIMIT $param3
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var6
               }
-              RETURN var5
-            } AS var5
-            RETURN {edges: var4, groupBy: var5} AS this"
+              RETURN var6
+            } AS var6
+            RETURN {edges: var4, groupBy: var6} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -243,6 +269,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 \\"param0\\": 2,
                 \\"isAuthenticated\\": false,
                 \\"param2\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param3\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -381,24 +411,32 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH this0.released AS released, this0.other AS other, {edges: collect({node: {__id: elementId(this0)}}), values: {}, aggregate: collect({node: this0})} AS var5
-                CALL (var5) {
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var5
+                  WITH var5.node AS this0
                   WITH *
-                  RETURN {nodes: size(var5.aggregate)} AS var6
+                  LIMIT $param3
+                  RETURN {node: {__id: elementId(this0)}}
+                } AS groupedEdges
+                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var6
+                CALL (var6) {
+                  WITH *
+                  RETURN {nodes: size(var6.aggregate)} AS var7
                 }
-                CALL (var5) {
-                  UNWIND var5.aggregate AS edge
+                CALL (var6) {
+                  UNWIND var6.aggregate AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var7
+                  RETURN {longest: head(list)} AS var8
                 }
-                RETURN var5 { .*, aggregate: {count: var6, node: {title: var7}} } AS var5
+                RETURN var6 { .*, aggregate: {count: var7, node: {title: var8}} } AS var6
               }
-              RETURN var5
-            } AS var5
-            RETURN {edges: var4, groupBy: var5} AS this"
+              RETURN var6
+            } AS var6
+            RETURN {edges: var4, groupBy: var6} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -406,6 +444,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 \\"param0\\": 2,
                 \\"isAuthenticated\\": false,
                 \\"param2\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param3\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }
@@ -467,24 +509,32 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH this0.released AS released, this0.other AS other, {edges: collect({node: {title: this0.title}}), values: {}, aggregate: collect({node: this0})} AS var8
-                CALL (var8) {
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var8
+                  WITH var8.node AS this0
                   WITH *
-                  RETURN {nodes: size(var8.aggregate)} AS var9
+                  LIMIT $param4
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var9
+                CALL (var9) {
+                  WITH *
+                  RETURN {nodes: size(var9.aggregate)} AS var10
                 }
-                CALL (var8) {
-                  UNWIND var8.aggregate AS edge
+                CALL (var9) {
+                  UNWIND var9.aggregate AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var10
+                  RETURN {longest: head(list)} AS var11
                 }
-                RETURN var8 { .*, aggregate: {count: var9, node: {title: var10}} } AS var8
+                RETURN var9 { .*, aggregate: {count: var10, node: {title: var11}} } AS var9
               }
-              RETURN var8
-            } AS var8
-            RETURN {edges: var7, groupBy: var8} AS this"
+              RETURN var9
+            } AS var9
+            RETURN {edges: var7, groupBy: var9} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -493,6 +543,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 \\"param1\\": 2,
                 \\"isAuthenticated\\": false,
                 \\"param3\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }
@@ -569,46 +623,52 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                CALL (this0) {
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var8
+                  WITH var8.node AS this0
                   CALL (this0) {
-                    MATCH (this0)<-[this8:ACTED_IN]-(this9:Person)
-                    WHERE ($isAuthenticated = true AND ($param3 IS NOT NULL AND this9.name = $param3))
-                    RETURN {nodes: count(DISTINCT this9)} AS var10
-                  }
-                  CALL (this0) {
-                    MATCH (this0)<-[this11:ACTED_IN]-(this12:Person)
-                    WHERE ($isAuthenticated = true AND ($param3 IS NOT NULL AND this12.name = $param3))
-                    WITH DISTINCT this12
-                    ORDER BY size(this12.name) DESC
-                    WITH collect(this12.name) AS list
-                    RETURN {shortest: last(list)} AS var13
-                  }
-                  CALL (this0) {
-                    MATCH (this0)<-[this14:ACTED_IN]-(this15:Person)
-                    WHERE ($isAuthenticated = true AND ($param3 IS NOT NULL AND this15.name = $param3))
-                    WITH DISTINCT this14
-                    ORDER BY size(this14.role) DESC
-                    WITH collect(this14.role) AS list
-                    RETURN {longest: head(list)} AS var16
-                  }
-                  CALL (*) {
-                    MATCH (this0)<-[this17:ACTED_IN]-(this18:Person)
-                    WHERE ($isAuthenticated = true AND ($param4 IS NOT NULL AND this18.name = $param4))
-                    WITH collect({node: this18, relationship: this17}) AS edges
-                    CALL (edges) {
-                      UNWIND edges AS edge
-                      WITH edge.node AS this18, edge.relationship AS this17
-                      RETURN collect({node: {name: this18.name, __resolveType: 'Person'}}) AS var19
+                    CALL (this0) {
+                      MATCH (this0)<-[this9:ACTED_IN]-(this10:Person)
+                      WHERE ($isAuthenticated = true AND ($param3 IS NOT NULL AND this10.name = $param3))
+                      RETURN {nodes: count(DISTINCT this10)} AS var11
                     }
-                    RETURN *
+                    CALL (this0) {
+                      MATCH (this0)<-[this12:ACTED_IN]-(this13:Person)
+                      WHERE ($isAuthenticated = true AND ($param3 IS NOT NULL AND this13.name = $param3))
+                      WITH DISTINCT this13
+                      ORDER BY size(this13.name) DESC
+                      WITH collect(this13.name) AS list
+                      RETURN {shortest: last(list)} AS var14
+                    }
+                    CALL (this0) {
+                      MATCH (this0)<-[this15:ACTED_IN]-(this16:Person)
+                      WHERE ($isAuthenticated = true AND ($param3 IS NOT NULL AND this16.name = $param3))
+                      WITH DISTINCT this15
+                      ORDER BY size(this15.role) DESC
+                      WITH collect(this15.role) AS list
+                      RETURN {longest: head(list)} AS var17
+                    }
+                    CALL (*) {
+                      MATCH (this0)<-[this18:ACTED_IN]-(this19:Person)
+                      WHERE ($isAuthenticated = true AND ($param4 IS NOT NULL AND this19.name = $param4))
+                      WITH collect({node: this19, relationship: this18}) AS edges
+                      CALL (edges) {
+                        UNWIND edges AS edge
+                        WITH edge.node AS this19, edge.relationship AS this18
+                        RETURN collect({node: {name: this19.name, __resolveType: 'Person'}}) AS var20
+                      }
+                      RETURN *
+                    }
+                    RETURN {edges: var20, aggregate: {count: var11, node: {name: var14}, edge: {role: var17}}} AS var21
                   }
-                  RETURN {edges: var19, aggregate: {count: var10, node: {name: var13}, edge: {role: var16}}} AS var20
-                }
-                RETURN this0.released AS released, this0.other AS other, {edges: collect({node: {title: this0.title, actorsConnection: var20}}), values: {released: this0.released, other: this0.other}} AS var21
+                  RETURN {node: {title: this0.title, actorsConnection: var21}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var22
               }
-              RETURN var21
-            } AS var21
-            RETURN {edges: var7, groupBy: var21} AS this"
+              RETURN var22
+            } AS var22
+            RETURN {edges: var7, groupBy: var22} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`

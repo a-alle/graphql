@@ -87,16 +87,28 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                RETURN this0.released AS released, this0.other AS other, {edges: collect({node: {title: this0.title}}), values: {}} AS var2
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
+                  WITH *
+                  LIMIT $param1
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var3
               }
-              RETURN var2
-            } AS var2
-            RETURN {edges: var1, totalCount: totalCount, groupBy: var2} AS this"
+              RETURN var3
+            } AS var3
+            RETURN {edges: var1, totalCount: totalCount, groupBy: var3} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
             "{
                 \\"param0\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param1\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -142,14 +154,21 @@ describe("GroupBy query field tests", () => {
             }"
         `);
     });
-    // eslint-disable-next-line jest/no-disabled-tests
-    test.skip("Next page single selection, Movie by title", async () => {
+
+    test.only("Next page single selection, Movie by title", async () => {
         const query = /* GraphQL */ `
             {
                 moviesConnection(first: 10, after: "10", sort: { title: ASC }) {
                     edges {
                         node {
                             title
+                        }
+                    }
+                    groupBy(fields: { released: true }) {
+                        edges {
+                            node {
+                                title
+                            }
                         }
                     }
                 }
@@ -171,7 +190,25 @@ describe("GroupBy query field tests", () => {
               LIMIT $param1
               RETURN collect({node: {title: this0.title, __resolveType: 'Movie'}}) AS var1
             }
-            RETURN {edges: var1} AS this"
+            WITH *, COLLECT {
+              CALL (edges) {
+                UNWIND edges AS edge
+                WITH edge.node AS this0
+                WITH this0.released AS released, collect({node: this0}) AS groupedNodes
+                WITH released, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
+                  WITH *
+                  ORDER BY this0.title ASC
+                  SKIP $param2
+                  LIMIT $param3
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released}} AS var3
+              }
+              RETURN var3
+            } AS var3
+            RETURN {edges: var1, groupBy: var3} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -183,14 +220,20 @@ describe("GroupBy query field tests", () => {
                 \\"param1\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
+                },
+                \\"param2\\": {
+                    \\"low\\": 0,
+                    \\"high\\": 0
+                },
+                \\"param3\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
                 }
             }"
         `);
     });
 
-    // TODO: to implement
-    // eslint-disable-next-line jest/no-disabled-tests
-    test.skip("Aggregate Movies and select", async () => {
+    test("Aggregate Movies and select", async () => {
         const query = /* GraphQL */ `
             {
                 moviesConnection(first: 10) {
@@ -315,29 +358,41 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH this0.released AS released, this0.other AS other, {edges: collect({node: {__id: elementId(this0)}}), values: {}, aggregate: collect({node: this0})} AS var2
-                CALL (var2) {
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
                   WITH *
-                  RETURN {nodes: size(var2.aggregate)} AS var3
+                  LIMIT $param1
+                  RETURN {node: {__id: elementId(this0)}}
+                } AS groupedEdges
+                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var3
+                CALL (var3) {
+                  WITH *
+                  RETURN {nodes: size(var3.aggregate)} AS var4
                 }
-                CALL (var2) {
-                  UNWIND var2.aggregate AS edge
+                CALL (var3) {
+                  UNWIND var3.aggregate AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var4
+                  RETURN {longest: head(list)} AS var5
                 }
-                RETURN var2 { .*, aggregate: {count: var3, node: {title: var4}} } AS var2
+                RETURN var3 { .*, aggregate: {count: var4, node: {title: var5}} } AS var3
               }
-              RETURN var2
-            } AS var2
-            RETURN {edges: var1, groupBy: var2} AS this"
+              RETURN var3
+            } AS var3
+            RETURN {edges: var1, groupBy: var3} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
             "{
                 \\"param0\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param1\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }
@@ -402,42 +457,48 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                CALL (this0) {
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH released, other, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
                   CALL (this0) {
-                    MATCH (this0)<-[this2:ACTED_IN]-(this3:Person)
-                    RETURN {nodes: count(DISTINCT this3)} AS var4
-                  }
-                  CALL (this0) {
-                    MATCH (this0)<-[this5:ACTED_IN]-(this6:Person)
-                    WITH DISTINCT this6
-                    ORDER BY size(this6.name) DESC
-                    WITH collect(this6.name) AS list
-                    RETURN {shortest: last(list)} AS var7
-                  }
-                  CALL (this0) {
-                    MATCH (this0)<-[this8:ACTED_IN]-(this9:Person)
-                    WITH DISTINCT this8
-                    ORDER BY size(this8.role) DESC
-                    WITH collect(this8.role) AS list
-                    RETURN {longest: head(list)} AS var10
-                  }
-                  CALL (*) {
-                    MATCH (this0)<-[this11:ACTED_IN]-(this12:Person)
-                    WITH collect({node: this12, relationship: this11}) AS edges
-                    CALL (edges) {
-                      UNWIND edges AS edge
-                      WITH edge.node AS this12, edge.relationship AS this11
-                      RETURN collect({node: {name: this12.name, __resolveType: 'Person'}}) AS var13
+                    CALL (this0) {
+                      MATCH (this0)<-[this3:ACTED_IN]-(this4:Person)
+                      RETURN {nodes: count(DISTINCT this4)} AS var5
                     }
-                    RETURN *
+                    CALL (this0) {
+                      MATCH (this0)<-[this6:ACTED_IN]-(this7:Person)
+                      WITH DISTINCT this7
+                      ORDER BY size(this7.name) DESC
+                      WITH collect(this7.name) AS list
+                      RETURN {shortest: last(list)} AS var8
+                    }
+                    CALL (this0) {
+                      MATCH (this0)<-[this9:ACTED_IN]-(this10:Person)
+                      WITH DISTINCT this9
+                      ORDER BY size(this9.role) DESC
+                      WITH collect(this9.role) AS list
+                      RETURN {longest: head(list)} AS var11
+                    }
+                    CALL (*) {
+                      MATCH (this0)<-[this12:ACTED_IN]-(this13:Person)
+                      WITH collect({node: this13, relationship: this12}) AS edges
+                      CALL (edges) {
+                        UNWIND edges AS edge
+                        WITH edge.node AS this13, edge.relationship AS this12
+                        RETURN collect({node: {name: this13.name, __resolveType: 'Person'}}) AS var14
+                      }
+                      RETURN *
+                    }
+                    RETURN {edges: var14, aggregate: {count: var5, node: {name: var8}, edge: {role: var11}}} AS var15
                   }
-                  RETURN {edges: var13, aggregate: {count: var4, node: {name: var7}, edge: {role: var10}}} AS var14
-                }
-                RETURN this0.released AS released, this0.other AS other, {edges: collect({node: {title: this0.title, actorsConnection: var14}}), values: {released: this0.released, other: this0.other}} AS var15
+                  RETURN {node: {title: this0.title, actorsConnection: var15}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var16
               }
-              RETURN var15
-            } AS var15
-            RETURN {edges: var1, groupBy: var15} AS this"
+              RETURN var16
+            } AS var16
+            RETURN {edges: var1, groupBy: var16} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`"{}"`);
