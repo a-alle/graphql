@@ -104,7 +104,7 @@ describe("@groupBy directive top level", () => {
 
     test("groupBy with aggregate inside group and aggregate filter", async () => {
         await testHelper.executeCypher(`
-             CREATE (:${Movie} {title: "The Matrix", year: 1999})
+            CREATE (:${Movie} {title: "The Matrix", year: 1999})
             CREATE (:${Movie} {title: "The Matrix Reloaded", year: 2001})
             CREATE (:${Movie} {title: "Another Movie", year: 1999})<-[:ACTED_IN]-(:${Person} { name: "Another Keanu" })
         `);

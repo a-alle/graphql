@@ -179,11 +179,13 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH *
+                LIMIT $param4
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var8
                   WITH var8.node AS this0
                   WITH *
-                  LIMIT $param4
+                  LIMIT $param5
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
                 RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var9
@@ -203,6 +205,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                     \\"high\\": 0
                 },
                 \\"param4\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param5\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -250,11 +256,13 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH *
+                LIMIT $param3
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var5
                   WITH var5.node AS this0
                   WITH *
-                  LIMIT $param3
+                  LIMIT $param4
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
                 RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var6
@@ -273,6 +281,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                     \\"high\\": 0
                 },
                 \\"param3\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -412,31 +424,32 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH released, other, groupedNodes, COLLECT {
-                  UNWIND groupedNodes AS var5
-                  WITH var5.node AS this0
+                CALL (groupedNodes) {
                   WITH *
-                  LIMIT $param3
-                  RETURN {node: {__id: elementId(this0)}}
-                } AS groupedEdges
-                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var6
-                CALL (var6) {
-                  WITH *
-                  RETURN {nodes: size(var6.aggregate)} AS var7
+                  RETURN {nodes: size(groupedNodes)} AS var5
                 }
-                CALL (var6) {
-                  UNWIND var6.aggregate AS edge
+                CALL (groupedNodes) {
+                  UNWIND groupedNodes AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var8
+                  RETURN {longest: head(list)} AS var6
                 }
-                RETURN var6 { .*, aggregate: {count: var7, node: {title: var8}} } AS var6
+                WITH *
+                LIMIT $param3
+                WITH released, other, groupedNodes, {count: var5, node: {title: var6}} AS aggregate, COLLECT {
+                  UNWIND groupedNodes AS var7
+                  WITH var7.node AS this0
+                  WITH *
+                  LIMIT $param4
+                  RETURN {node: {__id: elementId(this0)}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}, aggregate: aggregate} AS var8
               }
-              RETURN var6
-            } AS var6
-            RETURN {edges: var4, groupBy: var6} AS this"
+              RETURN var8
+            } AS var8
+            RETURN {edges: var4, groupBy: var8} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -448,6 +461,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                     \\"high\\": 0
                 },
                 \\"param3\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }
@@ -510,31 +527,32 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH released, other, groupedNodes, COLLECT {
-                  UNWIND groupedNodes AS var8
-                  WITH var8.node AS this0
+                CALL (groupedNodes) {
                   WITH *
-                  LIMIT $param4
-                  RETURN {node: {title: this0.title}}
-                } AS groupedEdges
-                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var9
-                CALL (var9) {
-                  WITH *
-                  RETURN {nodes: size(var9.aggregate)} AS var10
+                  RETURN {nodes: size(groupedNodes)} AS var8
                 }
-                CALL (var9) {
-                  UNWIND var9.aggregate AS edge
+                CALL (groupedNodes) {
+                  UNWIND groupedNodes AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var11
+                  RETURN {longest: head(list)} AS var9
                 }
-                RETURN var9 { .*, aggregate: {count: var10, node: {title: var11}} } AS var9
+                WITH *
+                LIMIT $param4
+                WITH released, other, groupedNodes, {count: var8, node: {title: var9}} AS aggregate, COLLECT {
+                  UNWIND groupedNodes AS var10
+                  WITH var10.node AS this0
+                  WITH *
+                  LIMIT $param5
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}, aggregate: aggregate} AS var11
               }
-              RETURN var9
-            } AS var9
-            RETURN {edges: var7, groupBy: var9} AS this"
+              RETURN var11
+            } AS var11
+            RETURN {edges: var7, groupBy: var11} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -547,6 +565,10 @@ describe("Group By Directive - Top Level - @authorization with aggregation in fi
                     \\"high\\": 0
                 },
                 \\"param4\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param5\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }

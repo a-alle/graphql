@@ -37,14 +37,6 @@ describe("GroupBy query field tests", () => {
         });
     });
 
-    // TODO: add values to groupby response type
-    /*
-  @neo4j/graphql:translate ConnectionReadOperation
-  @neo4j/graphql:translate |──── NodeSelection
-  @neo4j/graphql:translate |     |──── NodeSelectionPattern <Movie>
-  @neo4j/graphql:translate |──── GroupByField <groupBy> [released,other]
-  @neo4j/graphql:translate |──── Pagination <skip: undefined | limit: 10>
-    */
     test("Single selection, Movie by title", async () => {
         const query = /* GraphQL */ `
             {
@@ -87,12 +79,16 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
+                WITH *
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH *
+                LIMIT $param1
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
                   WITH *
-                  LIMIT $param1
+                  WITH *
+                  LIMIT $param2
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
                 RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var3
@@ -109,6 +105,10 @@ describe("GroupBy query field tests", () => {
                     \\"high\\": 0
                 },
                 \\"param1\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param2\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -155,7 +155,7 @@ describe("GroupBy query field tests", () => {
         `);
     });
 
-    test.only("Next page single selection, Movie by title", async () => {
+    test("Next page single selection, Movie by title", async () => {
         const query = /* GraphQL */ `
             {
                 moviesConnection(first: 10, after: "10", sort: { title: ASC }) {
@@ -194,14 +194,20 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
+                WITH *
+                ORDER BY this0.title ASC
                 WITH this0.released AS released, collect({node: this0}) AS groupedNodes
+                WITH *
+                SKIP $param2
+                LIMIT $param3
                 WITH released, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
                   WITH *
                   ORDER BY this0.title ASC
-                  SKIP $param2
-                  LIMIT $param3
+                  WITH *
+                  SKIP $param4
+                  LIMIT $param5
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
                 RETURN {edges: groupedEdges, values: {released: released}} AS var3
@@ -226,6 +232,14 @@ describe("GroupBy query field tests", () => {
                     \\"high\\": 0
                 },
                 \\"param3\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
+                    \\"low\\": 0,
+                    \\"high\\": 0
+                },
+                \\"param5\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }
@@ -297,31 +311,6 @@ describe("GroupBy query field tests", () => {
     });
 
     test("Aggregate Movies with pagination", async () => {
-        /*
-  @neo4j/graphql:translate ConnectionReadOperation
-  @neo4j/graphql:translate |──── NodeSelection
-  @neo4j/graphql:translate |     |──── NodeSelectionPattern <Movie>
-  @neo4j/graphql:translate |──── ConnectionAggregationField <aggregate>
-  @neo4j/graphql:translate |     |──── AggregationOperation
-  @neo4j/graphql:translate |           |──── CountField <count>
-  @neo4j/graphql:translate |           |──── AggregationAttributeField <title>
-  @neo4j/graphql:translate |           |──── NodeSelection
-  @neo4j/graphql:translate |                 |──── NodeSelectionPattern <Movie>
-  @neo4j/graphql:translate |──── Pagination <skip: undefined | limit: 10>
-        */
-        /*
-  @neo4j/graphql:translate ConnectionReadOperation
-  @neo4j/graphql:translate |──── NodeSelection
-  @neo4j/graphql:translate |     |──── NodeSelectionPattern <Movie>
-  @neo4j/graphql:translate |──── GroupByField <groupBy> [released,other]
-  @neo4j/graphql:translate |──── ConnectionAggregationField <aggregate>
-  @neo4j/graphql:translate |     |──── AggregationOperation
-  @neo4j/graphql:translate |           |──── CountField <count>
-  @neo4j/graphql:translate |           |──── AggregationAttributeField <title>
-  @neo4j/graphql:translate |           |──── NodeSelection
-  @neo4j/graphql:translate |                 |──── NodeSelectionPattern <Movie>
-  @neo4j/graphql:translate |──── Pagination <skip: undefined | limit: 10>
-        */
         const query = /* GraphQL */ `
             {
                 moviesConnection(first: 10) {
@@ -358,32 +347,35 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
+                WITH *
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH released, other, groupedNodes, COLLECT {
-                  UNWIND groupedNodes AS var2
-                  WITH var2.node AS this0
+                CALL (groupedNodes) {
                   WITH *
-                  LIMIT $param1
-                  RETURN {node: {__id: elementId(this0)}}
-                } AS groupedEdges
-                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var3
-                CALL (var3) {
-                  WITH *
-                  RETURN {nodes: size(var3.aggregate)} AS var4
+                  RETURN {nodes: size(groupedNodes)} AS var2
                 }
-                CALL (var3) {
-                  UNWIND var3.aggregate AS edge
+                CALL (groupedNodes) {
+                  UNWIND groupedNodes AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var5
+                  RETURN {longest: head(list)} AS var3
                 }
-                RETURN var3 { .*, aggregate: {count: var4, node: {title: var5}} } AS var3
+                WITH *
+                LIMIT $param1
+                WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
+                  UNWIND groupedNodes AS var4
+                  WITH var4.node AS this0
+                  WITH *
+                  WITH *
+                  LIMIT $param2
+                  RETURN {node: {__id: elementId(this0)}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}, aggregate: aggregate} AS var5
               }
-              RETURN var3
-            } AS var3
-            RETURN {edges: var1, groupBy: var3} AS this"
+              RETURN var5
+            } AS var5
+            RETURN {edges: var1, groupBy: var5} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -393,6 +385,121 @@ describe("GroupBy query field tests", () => {
                     \\"high\\": 0
                 },
                 \\"param1\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param2\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                }
+            }"
+        `);
+    });
+
+    // OK
+    test("Aggregate Movies with pagination and select", async () => {
+        const query = /* GraphQL */ `
+            {
+                moviesConnection(first: 10, after: "20", sort: { title: ASC }) {
+                    groupBy(fields: { released: true, other: true }) {
+                        edges {
+                            node {
+                                title
+                                released
+                            }
+                        }
+                        aggregate {
+                            count {
+                                nodes
+                            }
+                            node {
+                                title {
+                                    longest
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        `;
+
+        const result = await translateQuery(neoSchema, query);
+
+        expect(formatCypher(result.cypher)).toMatchInlineSnapshot(`
+            "CYPHER 5
+            MATCH (this0:Movie)
+            WITH collect({node: this0}) AS edges
+            CALL (edges) {
+              UNWIND edges AS edge
+              WITH edge.node AS this0
+              WITH *
+              ORDER BY this0.title ASC
+              SKIP $param0
+              LIMIT $param1
+              RETURN collect({node: {__id: elementId(this0), __resolveType: 'Movie'}}) AS var1
+            }
+            WITH *, COLLECT {
+              CALL (edges) {
+                UNWIND edges AS edge
+                WITH edge.node AS this0
+                WITH *
+                ORDER BY this0.title ASC
+                WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                CALL (groupedNodes) {
+                  WITH *
+                  RETURN {nodes: size(groupedNodes)} AS var2
+                }
+                CALL (groupedNodes) {
+                  UNWIND groupedNodes AS edge
+                  WITH edge.node AS this0
+                  WITH DISTINCT this0
+                  ORDER BY size(this0.title) DESC
+                  WITH collect(this0.title) AS list
+                  RETURN {longest: head(list)} AS var3
+                }
+                WITH *
+                SKIP $param2
+                LIMIT $param3
+                WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
+                  UNWIND groupedNodes AS var4
+                  WITH var4.node AS this0
+                  WITH *
+                  ORDER BY this0.title ASC
+                  WITH *
+                  SKIP $param4
+                  LIMIT $param5
+                  RETURN {node: {title: this0.title, released: this0.released}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}, aggregate: aggregate} AS var5
+              }
+              RETURN var5
+            } AS var5
+            RETURN {edges: var1, groupBy: var5} AS this"
+        `);
+
+        expect(formatParams(result.params)).toMatchInlineSnapshot(`
+            "{
+                \\"param0\\": {
+                    \\"low\\": 0,
+                    \\"high\\": 0
+                },
+                \\"param1\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param2\\": {
+                    \\"low\\": 0,
+                    \\"high\\": 0
+                },
+                \\"param3\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
+                    \\"low\\": 0,
+                    \\"high\\": 0
+                },
+                \\"param5\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }

@@ -11,8 +11,6 @@ import type { QueryASTNode } from "../../QueryASTNode";
 import { Field } from "../Field";
 import type { Pagination } from "../../pagination/Pagination";
 import type { Sort, SortField } from "../../sort/Sort";
-import { OperationField } from "../OperationField";
-import { CypherAttributeOperation } from "../../operations/CypherAttributeOperation";
 
 export class GroupByField extends Field {
     private by: string[];
@@ -79,13 +77,7 @@ export class GroupByField extends Field {
             throw new Error("Invalid target");
         }
 
-        const valuesProjectionMap = this.createProjectionMapForValues(context as QueryASTContext<Cypher.Node>);
-
-        // const nodeAndEdgeSubqueries = wrapSubqueriesInCypherCalls(
-        //     context,
-        //     [...this.nodeFields, ...this.edgeFields],
-        //     [context.target]
-        // );
+        // const valuesProjectionMap = this.createProjectionMapForValues(context as QueryASTContext<Cypher.Node>);
 
         const subqueriesForGroupByField = wrapSubqueriesInCypherCalls(
             context,
@@ -113,16 +105,13 @@ export class GroupByField extends Field {
         });
 
         // =====================
-        // const { prePaginationSubqueries, postPaginationSubqueries } = this.getPreAndPostPaginationSubqueries(context);
-        const paginationWith = this.generateSortAndPaginationClause(context as QueryASTContext<Cypher.Node>);
-        // const paginationClauses = Cypher.utils.concat(
-        //     ...prePaginationSubqueries,
-        //     paginationWith,
-        //     ...postPaginationSubqueries
-        // );
+        const { paginationWith, sortWith } = this.generateSortAndPaginationClause(
+            context as QueryASTContext<Cypher.Node>
+        );
 
         // TODO: refactor make this an object
         const groupedByFieldsVars = this.by.map((prop) => new Cypher.NamedVariable(prop));
+
         const groupedNodes = Cypher.collect(
             this.createProjectionMapForEdgeWithNode(context as QueryASTContext<Cypher.Node>)
         );
@@ -137,16 +126,13 @@ export class GroupByField extends Field {
                     groupedEdgeVar.property("node"),
                     context.target,
                 ]),
-                // ...nodeAndEdgeSubqueries,
+                sortWith, // TODO: figure out if this is the correct place...
                 ...nodeAndEdgeSubqueriesExceptGroupByField,
                 paginationWith,
                 new Cypher.Return(edgeProjectionMap)
             )
         );
-        const groupedEdgesWithStatement = new Cypher.With(...groupedByFieldsVars, groupedNodesVar, [
-            collectEdgesSubquery,
-            groupedEdgesVar,
-        ]);
+        const aggregateResultVar = new Cypher.NamedVariable("aggregate");
 
         const valuesProjection = new Cypher.Map();
         this.by.forEach((fieldName, i) => {
@@ -157,57 +143,69 @@ export class GroupByField extends Field {
             edges: groupedEdgesVar,
             values: valuesProjection,
         });
-        // ================
-        const groupedMapResult = new Cypher.Map({
-            edges: Cypher.collect(edgeProjectionMap),
-            values: valuesProjectionMap,
-        });
 
-        const subqueries: Cypher.Clause[] = [];
+        // ================
+        // const groupedMapResult = new Cypher.Map({
+        //     edges: Cypher.collect(edgeProjectionMap),
+        //     values: valuesProjectionMap,
+        // });
+
+        // const subqueries: Cypher.Clause[] = [];
+        const subqueries: Cypher.Clause[] = subqueriesForGroupByField;
         if (this.aggregationField) {
-            const aggregationContext = new QueryASTContext({ ...context, varTarget: this.resultVariable });
+            const aggregationContext = new QueryASTContext({ ...context, varTarget: groupedNodesVar });
             const aggregationSubqueries = wrapSubqueriesInCypherCalls(
                 aggregationContext,
                 [this.aggregationField],
-                [this.resultVariable]
+                [groupedNodesVar]
             );
-            groupedMapResult.set(
-                "aggregate",
-                Cypher.collect(this.createProjectionMapForEdgeWithNode(context as QueryASTContext<Cypher.Node>))
-            );
-            groupByMapResult.set("aggregate", groupedNodesVar);
-            const aggregationProjection = this.aggregationField.getProjectionField(this.resultVariable);
-            const groupWithAggregate = new Cypher.MapProjection(
-                this.resultVariable,
-                "*",
-                aggregationProjection as Record<string, Cypher.Expr>
-            );
+            // groupedMapResult.set(
+            //     "aggregate",
+            //     Cypher.collect(this.createProjectionMapForEdgeWithNode(context as QueryASTContext<Cypher.Node>))
+            // );
+            groupByMapResult.set("aggregate", aggregateResultVar);
+
+            const aggregationProjection = this.aggregationField.getProjectionField(this.resultVariable) as Record<
+                string,
+                Cypher.Expr
+            >;
+
             // ===================
 
-            const groupByResultWith = new Cypher.With(...groupedByFieldsVars, [groupByMapResult, this.resultVariable]);
+            const groupedEdgesWithStatement = new Cypher.With(
+                ...groupedByFieldsVars,
+                groupedNodesVar,
+                [aggregationProjection[this.aggregationField.alias]!, aggregateResultVar],
+                [collectEdgesSubquery, groupedEdgesVar]
+            );
             // ===================
-            subqueries.push(
-                // new Cypher.With(...groupByFields, [groupedMapResult, this.resultVariable]),
-                // ...nodeAndEdgeSubqueries,
-                ...subqueriesForGroupByField,
-                groupingWithStatement,
-                groupedEdgesWithStatement,
-                groupByResultWith,
-                ...aggregationSubqueries,
-                new Cypher.Return([groupWithAggregate, this.resultVariable])
+            const { paginationWith, sortWith } = this.generateSortAndPaginationClause(
+                context as QueryASTContext<Cypher.Node>
             );
+            if (sortWith) {
+                subqueries.push(sortWith);
+            }
+            subqueries.push(groupingWithStatement, ...aggregationSubqueries);
+            if (paginationWith) {
+                subqueries.push(paginationWith);
+            }
+            subqueries.push(groupedEdgesWithStatement, new Cypher.Return([groupByMapResult, this.resultVariable]));
         } else {
-            // subqueries.push(
-            //     ...nodeAndEdgeSubqueries,
-            //     new Cypher.Return(...groupByFields, [groupedMapResult, this.resultVariable])
-            // );
-            subqueries.push(
-                // ...nodeAndEdgeSubqueries,
-                ...subqueriesForGroupByField,
-                groupingWithStatement,
-                groupedEdgesWithStatement,
-                new Cypher.Return([groupByMapResult, this.resultVariable])
+            const groupedEdgesWithStatement = new Cypher.With(...groupedByFieldsVars, groupedNodesVar, [
+                collectEdgesSubquery,
+                groupedEdgesVar,
+            ]);
+            const { paginationWith, sortWith } = this.generateSortAndPaginationClause(
+                context as QueryASTContext<Cypher.Node>
             );
+            if (sortWith) {
+                subqueries.push(sortWith);
+            }
+            subqueries.push(groupingWithStatement);
+            if (paginationWith) {
+                subqueries.push(paginationWith);
+            }
+            subqueries.push(groupedEdgesWithStatement, new Cypher.Return([groupByMapResult, this.resultVariable]));
         }
 
         const edgeVar = new Cypher.NamedVariable("edge");
@@ -241,13 +239,13 @@ export class GroupByField extends Field {
         return edgeProjectionMap;
     }
 
-    private createProjectionMapForValues(context: QueryASTContext<Cypher.Node>): Cypher.Map {
-        const projectionMap = this.generateProjectionMapForFields(this.valuesFields, context.target);
-        if (projectionMap.size === 0) {
-            projectionMap.set({});
-        }
-        return projectionMap;
-    }
+    // private createProjectionMapForValues(context: QueryASTContext<Cypher.Node>): Cypher.Map {
+    //     const projectionMap = this.generateProjectionMapForFields(this.valuesFields, context.target);
+    //     if (projectionMap.size === 0) {
+    //         projectionMap.set({});
+    //     }
+    //     return projectionMap;
+    // }
 
     private createProjectionMapForNode(context: QueryASTContext<Cypher.Node>): Cypher.Map {
         const projectionMap = this.generateProjectionMapForFields(this.nodeFields, context.target);
@@ -303,16 +301,21 @@ export class GroupByField extends Field {
         return unwindClause;
     }
 
-    private generateSortAndPaginationClause(context: QueryASTContext<Cypher.Node>): Cypher.With | undefined {
+    // TODO: figure out a way to drop all these "WITH *"s
+    private generateSortAndPaginationClause(context: QueryASTContext<Cypher.Node>): {
+        paginationWith: Cypher.With | undefined;
+        sortWith: Cypher.With | undefined;
+    } {
         const shouldGenerateSortWith = this.pagination || this.sortFields.length > 0;
         if (!shouldGenerateSortWith) {
-            return undefined;
+            return { paginationWith: undefined, sortWith: undefined };
         }
         const paginationWith = new Cypher.With("*");
         this.addPaginationSubclauses(paginationWith);
-        this.addSortSubclause(paginationWith, context);
+        const sortWith = new Cypher.With("*");
+        this.addSortSubclause(sortWith, context);
 
-        return paginationWith;
+        return { paginationWith, sortWith };
     }
 
     private addPaginationSubclauses(clause: Cypher.With): void {
@@ -354,63 +357,5 @@ export class GroupByField extends Field {
             }
             return nodeFields;
         });
-    }
-
-    private getPreAndPostPaginationSubqueries(context: QueryASTContext): {
-        prePaginationSubqueries: Cypher.Clause[];
-        postPaginationSubqueries: Cypher.Clause[];
-    } {
-        if (!context.hasTarget()) {
-            throw new Error("No parent node found!");
-        }
-        const sortNodeFields = this.sortFields.flatMap((sf) => sf.node);
-        const sortEdgeFields = this.sortFields.flatMap((sf) => sf.edge);
-
-        const preAndPostFields = this.getPreAndPostFields(this.nodeFields);
-        const preAndPostEdgeFields = this.getPreAndPostFields(this.edgeFields);
-
-        const preNodeSubqueries = wrapSubqueriesInCypherCalls(context, preAndPostFields.Pre, [context.target]);
-        const postNodeSubqueries = wrapSubqueriesInCypherCalls(context, preAndPostFields.Post, [context.target]);
-
-        let preEdgeSubqueries: Cypher.Clause[] = [];
-        let postEdgeSubqueries: Cypher.Clause[] = [];
-        let sortEdgeSubqueries: Cypher.Clause[] = [];
-        if (context.relationship) {
-            preEdgeSubqueries = wrapSubqueriesInCypherCalls(context, preAndPostEdgeFields.Pre, [context.relationship]);
-            postEdgeSubqueries = wrapSubqueriesInCypherCalls(context, preAndPostEdgeFields.Post, [
-                context.relationship,
-            ]);
-            sortEdgeSubqueries = wrapSubqueriesInCypherCalls(context, sortEdgeFields, [context.relationship]);
-        }
-        const sortSubqueries = wrapSubqueriesInCypherCalls(context, sortNodeFields, [context.target]);
-
-        return {
-            prePaginationSubqueries: [
-                ...sortSubqueries,
-                ...sortEdgeSubqueries,
-                ...preNodeSubqueries,
-                ...preEdgeSubqueries,
-            ],
-            postPaginationSubqueries: [...postNodeSubqueries, ...postEdgeSubqueries],
-        };
-    }
-
-    private getPreAndPostFields(fields: Field[]): Record<"Pre" | "Post", Field[]> {
-        return fields.reduce<Record<"Pre" | "Post", Field[]>>(
-            (acc, nodeField) => {
-                if (
-                    nodeField instanceof OperationField &&
-                    nodeField.isCypherField() &&
-                    nodeField.operation instanceof CypherAttributeOperation
-                ) {
-                    acc.Pre.push(nodeField);
-                    return acc;
-                }
-
-                acc.Post.push(nodeField);
-                return acc;
-            },
-            { Pre: [], Post: [] }
-        );
     }
 }

@@ -23,11 +23,11 @@ export class UnwindSelection extends EntitySelection {
             );
         }
 
-        const edgesVar = context.varTarget.property("aggregate");
+        // const edgesVar = context.varTarget.property("aggregate");
         const edgeVar = new Cypher.NamedVariable("edge");
         const nodeProperty = edgeVar.property("node");
 
-        const selection = new Cypher.Unwind([edgesVar, edgeVar]).with([nodeProperty, context.target]);
+        const selection = new Cypher.Unwind([context.varTarget, edgeVar]).with([nodeProperty, context.target]);
 
         return {
             selection,

@@ -136,11 +136,13 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH *
+                LIMIT $param3
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
                   WITH *
-                  LIMIT $param3
+                  LIMIT $param4
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
                 RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var3
@@ -159,6 +161,10 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                     \\"high\\": 0
                 },
                 \\"param3\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -200,11 +206,13 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
+                WITH *
+                LIMIT $param3
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
                   WITH *
-                  LIMIT $param3
+                  LIMIT $param4
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
                 RETURN {edges: groupedEdges, values: {released: released, other: other}} AS var3
@@ -223,6 +231,10 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                     \\"high\\": 0
                 },
                 \\"param3\\": {
+                    \\"low\\": 2,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 2,
                     \\"high\\": 0
                 }
@@ -337,31 +349,32 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH released, other, groupedNodes, COLLECT {
-                  UNWIND groupedNodes AS var2
-                  WITH var2.node AS this0
+                CALL (groupedNodes) {
                   WITH *
-                  LIMIT $param3
-                  RETURN {node: {__id: elementId(this0)}}
-                } AS groupedEdges
-                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var3
-                CALL (var3) {
-                  WITH *
-                  RETURN {nodes: size(var3.aggregate)} AS var4
+                  RETURN {nodes: size(groupedNodes)} AS var2
                 }
-                CALL (var3) {
-                  UNWIND var3.aggregate AS edge
+                CALL (groupedNodes) {
+                  UNWIND groupedNodes AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var5
+                  RETURN {longest: head(list)} AS var3
                 }
-                RETURN var3 { .*, aggregate: {count: var4, node: {title: var5}} } AS var3
+                WITH *
+                LIMIT $param3
+                WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
+                  UNWIND groupedNodes AS var4
+                  WITH var4.node AS this0
+                  WITH *
+                  LIMIT $param4
+                  RETURN {node: {__id: elementId(this0)}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}, aggregate: aggregate} AS var5
               }
-              RETURN var3
-            } AS var3
-            RETURN {edges: var1, groupBy: var3} AS this"
+              RETURN var5
+            } AS var5
+            RETURN {edges: var1, groupBy: var5} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -373,6 +386,10 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                     \\"high\\": 0
                 },
                 \\"param3\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }
@@ -424,31 +441,32 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH released, other, groupedNodes, COLLECT {
-                  UNWIND groupedNodes AS var2
-                  WITH var2.node AS this0
+                CALL (groupedNodes) {
                   WITH *
-                  LIMIT $param3
-                  RETURN {node: {title: this0.title}}
-                } AS groupedEdges
-                WITH released, other, {edges: groupedEdges, values: {released: released, other: other}, aggregate: groupedNodes} AS var3
-                CALL (var3) {
-                  WITH *
-                  RETURN {nodes: size(var3.aggregate)} AS var4
+                  RETURN {nodes: size(groupedNodes)} AS var2
                 }
-                CALL (var3) {
-                  UNWIND var3.aggregate AS edge
+                CALL (groupedNodes) {
+                  UNWIND groupedNodes AS edge
                   WITH edge.node AS this0
                   WITH DISTINCT this0
                   ORDER BY size(this0.title) DESC
                   WITH collect(this0.title) AS list
-                  RETURN {longest: head(list)} AS var5
+                  RETURN {longest: head(list)} AS var3
                 }
-                RETURN var3 { .*, aggregate: {count: var4, node: {title: var5}} } AS var3
+                WITH *
+                LIMIT $param3
+                WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
+                  UNWIND groupedNodes AS var4
+                  WITH var4.node AS this0
+                  WITH *
+                  LIMIT $param4
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, other: other}, aggregate: aggregate} AS var5
               }
-              RETURN var3
-            } AS var3
-            RETURN {edges: var1, groupBy: var3} AS this"
+              RETURN var5
+            } AS var5
+            RETURN {edges: var1, groupBy: var5} AS this"
         `);
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`
@@ -460,6 +478,10 @@ describe("Group By Directive - Top Level - @authorization filter on types", () =
                     \\"high\\": 0
                 },
                 \\"param3\\": {
+                    \\"low\\": 10,
+                    \\"high\\": 0
+                },
+                \\"param4\\": {
                     \\"low\\": 10,
                     \\"high\\": 0
                 }

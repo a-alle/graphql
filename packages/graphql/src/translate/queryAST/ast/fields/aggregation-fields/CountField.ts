@@ -41,7 +41,7 @@ export class CountField extends AggregationField {
     }
 
     public getAggregationExpr(variable: Cypher.Variable): Cypher.Expr {
-        return this.groupByMode ? Cypher.size(variable.property("aggregate")) : Cypher.count(variable).distinct();
+        return this.groupByMode ? Cypher.size(variable) : Cypher.count(variable).distinct();
     }
 
     public getAggregationProjection(target: Cypher.Variable, returnVar: Cypher.Variable): Cypher.Clause {
