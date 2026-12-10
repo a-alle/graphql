@@ -136,12 +136,10 @@ describe("Group By Directive - Top Level - @authorization validate on fields", (
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH *
                 LIMIT $param4
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
-                  WITH *
                   LIMIT $param5
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
@@ -207,12 +205,10 @@ describe("Group By Directive - Top Level - @authorization validate on fields", (
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH *
                 LIMIT $param3
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
-                  WITH *
                   LIMIT $param4
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
@@ -367,7 +363,6 @@ describe("Group By Directive - Top Level - @authorization validate on fields", (
                 WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
                   UNWIND groupedNodes AS var4
                   WITH var4.node AS this0
-                  WITH *
                   LIMIT $param4
                   RETURN {node: {__id: elementId(this0)}}
                 } AS groupedEdges
@@ -460,7 +455,6 @@ describe("Group By Directive - Top Level - @authorization validate on fields", (
                 WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
                   UNWIND groupedNodes AS var4
                   WITH var4.node AS this0
-                  WITH *
                   LIMIT $param5
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges

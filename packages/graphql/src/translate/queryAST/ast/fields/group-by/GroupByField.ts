@@ -77,8 +77,6 @@ export class GroupByField extends Field {
             throw new Error("Invalid target");
         }
 
-        // const valuesProjectionMap = this.createProjectionMapForValues(context as QueryASTContext<Cypher.Node>);
-
         const subqueriesForGroupByField = wrapSubqueriesInCypherCalls(
             context,
             this.nodeFields.filter((f) => this.by.includes(f.alias)),
@@ -96,6 +94,7 @@ export class GroupByField extends Field {
             if (!context.target) {
                 throw new Error("target not available");
             }
+            // TODO: ????
             const isComputed = this.nodeFields.find((f) => f.alias === prop)?.getProjectionField(context.target);
             if (isComputed && typeof isComputed !== "string" && isComputed[prop]) {
                 return [isComputed[prop], prop];
@@ -103,14 +102,6 @@ export class GroupByField extends Field {
 
             return [context.target.property(prop), prop];
         });
-
-        // =====================
-        const { paginationWith, sortWith } = this.generateSortAndPaginationClause(
-            context as QueryASTContext<Cypher.Node>
-        );
-
-        // TODO: refactor make this an object
-        const groupedByFieldsVars = this.by.map((prop) => new Cypher.NamedVariable(prop));
 
         const groupedNodes = Cypher.collect(
             this.createProjectionMapForEdgeWithNode(context as QueryASTContext<Cypher.Node>)
@@ -120,104 +111,103 @@ export class GroupByField extends Field {
 
         const groupedEdgesVar = new Cypher.NamedVariable("groupedEdges");
         const groupedEdgeVar = new Cypher.Variable();
+        const edgeWithStatement = new Cypher.Unwind([groupedNodesVar, groupedEdgeVar]).with([
+            groupedEdgeVar.property("node"),
+            context.target,
+        ]);
+        this.addSortSubclause(context as QueryASTContext<Cypher.Node>, edgeWithStatement);
+
+        let paginationWith: Cypher.With | undefined;
+        if (nodeAndEdgeSubqueriesExceptGroupByField.length) {
+            paginationWith = this.addPaginationSubclauses(new Cypher.With("*"));
+        } else {
+            this.addPaginationSubclauses(edgeWithStatement);
+        }
+
+        const groupedByFieldsVars = this.by.reduce(
+            (acc, prop) => {
+                acc[prop] = new Cypher.NamedVariable(prop);
+                return acc;
+            },
+            {} as Record<string, Cypher.NamedVariable>
+        );
+
+        const groupByMapResult = new Cypher.Map({
+            edges: groupedEdgesVar,
+            values: new Cypher.Map(groupedByFieldsVars),
+        });
+
         const collectEdgesSubquery = new Cypher.Collect(
             Cypher.utils.concat(
-                new Cypher.Unwind([groupedNodesVar, groupedEdgeVar]).with([
-                    groupedEdgeVar.property("node"),
-                    context.target,
-                ]),
-                sortWith, // TODO: figure out if this is the correct place...
+                edgeWithStatement,
                 ...nodeAndEdgeSubqueriesExceptGroupByField,
                 paginationWith,
                 new Cypher.Return(edgeProjectionMap)
             )
         );
-        const aggregateResultVar = new Cypher.NamedVariable("aggregate");
 
-        const valuesProjection = new Cypher.Map();
-        this.by.forEach((fieldName, i) => {
-            valuesProjection.set(fieldName, groupedByFieldsVars[i]!);
-        });
-
-        const groupByMapResult = new Cypher.Map({
-            edges: groupedEdgesVar,
-            values: valuesProjection,
-        });
-
-        // ================
-        // const groupedMapResult = new Cypher.Map({
-        //     edges: Cypher.collect(edgeProjectionMap),
-        //     values: valuesProjectionMap,
-        // });
-
-        // const subqueries: Cypher.Clause[] = [];
-        const subqueries: Cypher.Clause[] = subqueriesForGroupByField;
+        const aggregationSubqueries: Cypher.Clause[] = [];
+        let groupedEdgesWithStatement: Cypher.With;
         if (this.aggregationField) {
+            const aggregateResultVar = new Cypher.NamedVariable("aggregate");
+
             const aggregationContext = new QueryASTContext({ ...context, varTarget: groupedNodesVar });
-            const aggregationSubqueries = wrapSubqueriesInCypherCalls(
-                aggregationContext,
-                [this.aggregationField],
-                [groupedNodesVar]
+            aggregationSubqueries.push(
+                ...wrapSubqueriesInCypherCalls(aggregationContext, [this.aggregationField], [groupedNodesVar])
             );
-            // groupedMapResult.set(
-            //     "aggregate",
-            //     Cypher.collect(this.createProjectionMapForEdgeWithNode(context as QueryASTContext<Cypher.Node>))
-            // );
             groupByMapResult.set("aggregate", aggregateResultVar);
 
             const aggregationProjection = this.aggregationField.getProjectionField(this.resultVariable) as Record<
                 string,
                 Cypher.Expr
             >;
-
-            // ===================
-
-            const groupedEdgesWithStatement = new Cypher.With(
-                ...groupedByFieldsVars,
+            groupedEdgesWithStatement = new Cypher.With(
+                ...Object.values(groupedByFieldsVars),
                 groupedNodesVar,
                 [aggregationProjection[this.aggregationField.alias]!, aggregateResultVar],
                 [collectEdgesSubquery, groupedEdgesVar]
             );
-            // ===================
-            const { paginationWith, sortWith } = this.generateSortAndPaginationClause(
-                context as QueryASTContext<Cypher.Node>
-            );
-            if (sortWith) {
-                subqueries.push(sortWith);
-            }
-            subqueries.push(groupingWithStatement, ...aggregationSubqueries);
-            if (paginationWith) {
-                subqueries.push(paginationWith);
-            }
-            subqueries.push(groupedEdgesWithStatement, new Cypher.Return([groupByMapResult, this.resultVariable]));
         } else {
-            const groupedEdgesWithStatement = new Cypher.With(...groupedByFieldsVars, groupedNodesVar, [
+            groupedEdgesWithStatement = new Cypher.With(...Object.values(groupedByFieldsVars), groupedNodesVar, [
                 collectEdgesSubquery,
                 groupedEdgesVar,
             ]);
-            const { paginationWith, sortWith } = this.generateSortAndPaginationClause(
-                context as QueryASTContext<Cypher.Node>
-            );
-            if (sortWith) {
-                subqueries.push(sortWith);
-            }
-            subqueries.push(groupingWithStatement);
-            if (paginationWith) {
-                subqueries.push(paginationWith);
-            }
-            subqueries.push(groupedEdgesWithStatement, new Cypher.Return([groupByMapResult, this.resultVariable]));
         }
 
         const edgeVar = new Cypher.NamedVariable("edge");
         const edgesVar = new Cypher.NamedVariable("edges");
         const unwindClause = this.getUnwindClause(context as QueryASTContext<Cypher.Node>, edgeVar, edgesVar);
 
+        let sortClause: Cypher.With | undefined;
+        if (!subqueriesForGroupByField.length) {
+            this.addSortSubclause(context as QueryASTContext<Cypher.Node>, unwindClause);
+        } else {
+            sortClause = this.addSortSubclause(context as QueryASTContext<Cypher.Node>, new Cypher.With("*"));
+        }
+
+        let paginationClause: Cypher.With | undefined;
+        if (!aggregationSubqueries.length) {
+            this.addPaginationSubclauses(groupingWithStatement);
+        } else {
+            paginationClause = this.addPaginationSubclauses(new Cypher.With("*"));
+        }
+
         return [
             new Cypher.With("*", [
                 new Cypher.Collect(
-                    new Cypher.Call(Cypher.utils.concat(unwindClause, Cypher.utils.concat(...subqueries)), [
-                        edgesVar,
-                    ]).return(this.resultVariable)
+                    new Cypher.Call(
+                        Cypher.utils.concat(
+                            unwindClause,
+                            ...subqueriesForGroupByField,
+                            sortClause,
+                            groupingWithStatement,
+                            ...aggregationSubqueries,
+                            paginationClause,
+                            groupedEdgesWithStatement,
+                            new Cypher.Return([groupByMapResult, this.resultVariable])
+                        ),
+                        [edgesVar]
+                    ).return(this.resultVariable)
                 ),
                 this.resultVariable,
             ]),
@@ -238,14 +228,6 @@ export class GroupByField extends Field {
         // edgeProjectionMap.set("properties", this.createProjectionMapForNode(context));
         return edgeProjectionMap;
     }
-
-    // private createProjectionMapForValues(context: QueryASTContext<Cypher.Node>): Cypher.Map {
-    //     const projectionMap = this.generateProjectionMapForFields(this.valuesFields, context.target);
-    //     if (projectionMap.size === 0) {
-    //         projectionMap.set({});
-    //     }
-    //     return projectionMap;
-    // }
 
     private createProjectionMapForNode(context: QueryASTContext<Cypher.Node>): Cypher.Map {
         const projectionMap = this.generateProjectionMapForFields(this.nodeFields, context.target);
@@ -301,42 +283,32 @@ export class GroupByField extends Field {
         return unwindClause;
     }
 
-    // TODO: figure out a way to drop all these "WITH *"s
-    private generateSortAndPaginationClause(context: QueryASTContext<Cypher.Node>): {
-        paginationWith: Cypher.With | undefined;
-        sortWith: Cypher.With | undefined;
-    } {
-        const shouldGenerateSortWith = this.pagination || this.sortFields.length > 0;
-        if (!shouldGenerateSortWith) {
-            return { paginationWith: undefined, sortWith: undefined };
-        }
-        const paginationWith = new Cypher.With("*");
-        this.addPaginationSubclauses(paginationWith);
-        const sortWith = new Cypher.With("*");
-        this.addSortSubclause(sortWith, context);
-
-        return { paginationWith, sortWith };
-    }
-
-    private addPaginationSubclauses(clause: Cypher.With): void {
+    private addPaginationSubclauses(clause: Cypher.With): Cypher.With | undefined {
         const paginationField = this.pagination && this.pagination.getPagination();
+        if (!paginationField) {
+            return undefined;
+        }
         if (paginationField?.limit) {
             clause.limit(paginationField.limit);
         }
         if (paginationField?.skip) {
             clause.skip(paginationField.skip);
         }
+        return clause;
     }
 
-    private addSortSubclause(clause: Cypher.With, context: QueryASTContext<Cypher.Node>): void {
-        if (this.sortFields.length > 0) {
-            const sortFields = this.getSortFields({
-                context: context,
-                nodeVar: context.target,
-                edgeVar: context.relationship,
-            });
-            clause.orderBy(...sortFields);
+    private addSortSubclause(context: QueryASTContext<Cypher.Node>, clause: Cypher.With): Cypher.With | undefined {
+        if (!this.sortFields.length) {
+            return undefined;
         }
+        const sortFields = this.getSortFields({
+            context: context,
+            nodeVar: context.target,
+            edgeVar: context.relationship,
+        });
+        clause.orderBy(...sortFields);
+
+        return clause;
     }
 
     private getSortFields({

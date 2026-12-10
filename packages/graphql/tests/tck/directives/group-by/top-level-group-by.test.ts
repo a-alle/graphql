@@ -212,12 +212,10 @@ describe("Group By Directive - Top Level", () => {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
                 WITH this0.released AS released, collect({node: this0}) AS groupedNodes
-                WITH *
                 LIMIT $param1
                 WITH released, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
-                  WITH *
                   LIMIT $param2
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
@@ -383,7 +381,6 @@ describe("Group By Directive - Top Level", () => {
                 WITH released, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
                   UNWIND groupedNodes AS var4
                   WITH var4.node AS this0
-                  WITH *
                   LIMIT $param2
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
@@ -530,7 +527,6 @@ describe("Group By Directive - Top Level", () => {
                 WITH released, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
                   UNWIND groupedNodes AS var4
                   WITH var4.node AS this0
-                  WITH *
                   LIMIT $param2
                   RETURN {node: {__id: elementId(this0)}}
                 } AS groupedEdges

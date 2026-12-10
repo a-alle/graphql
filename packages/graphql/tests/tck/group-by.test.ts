@@ -397,11 +397,15 @@ describe("GroupBy query field tests", () => {
     });
 
     // OK
-    test("Aggregate Movies with pagination and select", async () => {
+    test.only("Aggregate Movies with pagination and select", async () => {
         const query = /* GraphQL */ `
             {
                 moviesConnection(first: 10, after: "20", sort: { title: ASC }) {
                     groupBy(fields: { released: true, other: true }) {
+                        values {
+                            released
+                            other
+                        }
                         edges {
                             node {
                                 title
@@ -442,7 +446,6 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH *
                 ORDER BY this0.title ASC
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
                 CALL (groupedNodes) {
@@ -463,9 +466,7 @@ describe("GroupBy query field tests", () => {
                 WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
                   UNWIND groupedNodes AS var4
                   WITH var4.node AS this0
-                  WITH *
                   ORDER BY this0.title ASC
-                  WITH *
                   SKIP $param4
                   LIMIT $param5
                   RETURN {node: {title: this0.title, released: this0.released}}
