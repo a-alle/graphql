@@ -79,15 +79,11 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH *
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
-                WITH *
                 LIMIT $param1
                 WITH released, other, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
-                  WITH *
-                  WITH *
                   LIMIT $param2
                   RETURN {node: {title: this0.title}}
                 } AS groupedEdges
@@ -194,18 +190,14 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH *
                 ORDER BY this0.title ASC
                 WITH this0.released AS released, collect({node: this0}) AS groupedNodes
-                WITH *
                 SKIP $param2
                 LIMIT $param3
                 WITH released, groupedNodes, COLLECT {
                   UNWIND groupedNodes AS var2
                   WITH var2.node AS this0
-                  WITH *
                   ORDER BY this0.title ASC
-                  WITH *
                   SKIP $param4
                   LIMIT $param5
                   RETURN {node: {title: this0.title}}
@@ -347,7 +339,6 @@ describe("GroupBy query field tests", () => {
               CALL (edges) {
                 UNWIND edges AS edge
                 WITH edge.node AS this0
-                WITH *
                 WITH this0.released AS released, this0.other AS other, collect({node: this0}) AS groupedNodes
                 CALL (groupedNodes) {
                   WITH *
@@ -366,8 +357,6 @@ describe("GroupBy query field tests", () => {
                 WITH released, other, groupedNodes, {count: var2, node: {title: var3}} AS aggregate, COLLECT {
                   UNWIND groupedNodes AS var4
                   WITH var4.node AS this0
-                  WITH *
-                  WITH *
                   LIMIT $param2
                   RETURN {node: {__id: elementId(this0)}}
                 } AS groupedEdges
@@ -397,7 +386,7 @@ describe("GroupBy query field tests", () => {
     });
 
     // OK
-    test.only("Aggregate Movies with pagination and select", async () => {
+    test("Aggregate Movies with pagination and select", async () => {
         const query = /* GraphQL */ `
             {
                 moviesConnection(first: 10, after: "20", sort: { title: ASC }) {

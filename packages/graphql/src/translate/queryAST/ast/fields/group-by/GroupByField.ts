@@ -89,19 +89,22 @@ export class GroupByField extends Field {
             [context.target]
         );
 
-        const edgeProjectionMap = this.createProjectionMapForEdge(context as QueryASTContext<Cypher.Node>);
-        const groupByFields: Array<[Cypher.Expr, string]> = this.by.map((prop) => {
-            if (!context.target) {
-                throw new Error("target not available");
-            }
-            // TODO: ????
-            const isComputed = this.nodeFields.find((f) => f.alias === prop)?.getProjectionField(context.target);
-            if (isComputed && typeof isComputed !== "string" && isComputed[prop]) {
-                return [isComputed[prop], prop];
-            }
+        const groupedByFieldsVars = this.by.reduce(
+            (acc, prop) => {
+                acc[prop] = new Cypher.NamedVariable(prop);
+                return acc;
+            },
+            {} as Record<string, Cypher.NamedVariable>
+        );
 
-            return [context.target.property(prop), prop];
-        });
+        const edgeProjectionMap = this.createProjectionMapForEdge(
+            context as QueryASTContext<Cypher.Node>,
+            groupedByFieldsVars
+        );
+        const groupByFields: Array<[Cypher.Expr, string]> = this.by.map((prop) => [
+            this.getGroupingKeyExpression(prop, context.target as Cypher.Node),
+            prop,
+        ]);
 
         const groupedNodes = Cypher.collect(
             this.createProjectionMapForEdgeWithNode(context as QueryASTContext<Cypher.Node>)
@@ -123,14 +126,6 @@ export class GroupByField extends Field {
         } else {
             this.addPaginationSubclauses(edgeWithStatement);
         }
-
-        const groupedByFieldsVars = this.by.reduce(
-            (acc, prop) => {
-                acc[prop] = new Cypher.NamedVariable(prop);
-                return acc;
-            },
-            {} as Record<string, Cypher.NamedVariable>
-        );
 
         const groupByMapResult = new Cypher.Map({
             edges: groupedEdgesVar,
@@ -220,17 +215,23 @@ export class GroupByField extends Field {
         });
     }
 
-    private createProjectionMapForEdge(context: QueryASTContext<Cypher.Node>): Cypher.Map {
+    private createProjectionMapForEdge(
+        context: QueryASTContext<Cypher.Node>,
+        groupedByFieldsVars: Record<string, Cypher.NamedVariable>
+    ): Cypher.Map {
         const edgeProjectionMap = new Cypher.Map();
         // this.addProjectionMapForRelationshipProperties(context, edgeProjectionMap);
 
-        edgeProjectionMap.set("node", this.createProjectionMapForNode(context));
+        edgeProjectionMap.set("node", this.createProjectionMapForNode(context, groupedByFieldsVars));
         // edgeProjectionMap.set("properties", this.createProjectionMapForNode(context));
         return edgeProjectionMap;
     }
 
-    private createProjectionMapForNode(context: QueryASTContext<Cypher.Node>): Cypher.Map {
-        const projectionMap = this.generateProjectionMapForFields(this.nodeFields, context.target);
+    private createProjectionMapForNode(
+        context: QueryASTContext<Cypher.Node>,
+        groupedByFieldsVars: Record<string, Cypher.NamedVariable>
+    ): Cypher.Map {
+        const projectionMap = this.generateProjectionMapForFields(this.nodeFields, context.target, groupedByFieldsVars);
         if (projectionMap.size === 0) {
             projectionMap.set({
                 __id: Cypher.elementId(context.target),
@@ -239,12 +240,23 @@ export class GroupByField extends Field {
         return projectionMap;
     }
 
+    /** Returns the computed projection of the matching node field, or the property on the target node. */
+    private getGroupingKeyExpression(prop: string, target: Cypher.Variable): Cypher.Expr {
+        const projection = this.nodeFields.find((f) => f.alias === prop)?.getProjectionField(target);
+        if (projection && typeof projection !== "string" && projection[prop]) {
+            return projection[prop];
+        }
+        return target.property(prop);
+    }
+
     /** Given a set of fields, generate a projection map.
+     * Computed fields that are grouping keys are projected using their variable from `groupedByFieldsVars`, as they are already computed in the grouping WITH.
      * @param projectionMap - If provided, the new projection fields will be added to that map, instead of creating a new one
      */
     private generateProjectionMapForFields(
         fields: Field[],
         target: Cypher.Variable,
+        groupedByFieldsVars: Record<string, Cypher.NamedVariable>,
         projectionMap?: Cypher.Map
     ): Cypher.Map {
         if (!projectionMap) {
@@ -255,15 +267,14 @@ export class GroupByField extends Field {
             const p = f.getProjectionField(target);
             if (typeof p === "string") {
                 projectionMap.set(p, target.property(p));
+                return;
+            }
+
+            const groupingVar = groupedByFieldsVars[f.alias];
+            if (groupingVar && p[f.alias]) {
+                projectionMap.set({ [f.alias]: groupingVar });
             } else {
-                //    TODO: refactor
-                const isGroupingKey = this.by.includes(f.alias);
-                const fieldName = f.alias;
-                if (isGroupingKey && fieldName && p[fieldName]) {
-                    projectionMap.set({ [fieldName]: new Cypher.NamedVariable(fieldName) });
-                } else {
-                    projectionMap.set(p);
-                }
+                projectionMap.set(p);
             }
         });
 
