@@ -388,6 +388,7 @@ export class ConnectionFactory {
     }): void {
         const groupBy = this.groupByFactory.createGroupByField({
             resolveTree: resolveTreeGroupBy,
+            entity: target,
         });
 
         const groupByFields =

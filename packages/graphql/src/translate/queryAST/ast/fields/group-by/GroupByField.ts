@@ -11,9 +11,12 @@ import type { QueryASTNode } from "../../QueryASTNode";
 import { Field } from "../Field";
 import type { Pagination } from "../../pagination/Pagination";
 import type { Sort, SortField } from "../../sort/Sort";
+import type { AttributeAdapter } from "../../../../../schema-model/attribute/model-adapters/AttributeAdapter";
+import { coalesceValueIfNeeded } from "../../filters/utils/coalesce-if-needed";
 
 export class GroupByField extends Field {
-    private by: string[];
+    private by: AttributeAdapter[];
+    private byNames: string[];
 
     private nodeFields: Field[] = [];
     private valuesFields: Field[] = [];
@@ -25,13 +28,14 @@ export class GroupByField extends Field {
 
     private resultVariable = new Cypher.Variable();
 
-    constructor({ alias, by }: { alias: string; by: string[] }) {
+    constructor({ alias, by }: { alias: string; by: AttributeAdapter[] }) {
         super(alias);
         this.by = by;
+        this.byNames = by.map((attribute) => attribute.name);
     }
 
     public print(): string {
-        return `${super.print()} [${this.by.join(",")}]`;
+        return `${super.print()} [${this.byNames.join(",")}]`;
     }
 
     public getProjectionField(_variable: Variable): string | Record<string, Expr> {
@@ -79,20 +83,20 @@ export class GroupByField extends Field {
 
         const subqueriesForGroupByField = wrapSubqueriesInCypherCalls(
             context,
-            this.nodeFields.filter((f) => this.by.includes(f.alias)),
+            this.nodeFields.filter((f) => this.byNames.includes(f.alias)),
             [context.target]
         );
 
         const nodeAndEdgeSubqueriesExceptGroupByField = wrapSubqueriesInCypherCalls(
             context,
-            [...this.nodeFields.filter((f) => !this.by.includes(f.alias)), ...this.edgeFields],
+            [...this.nodeFields.filter((f) => !this.byNames.includes(f.alias)), ...this.edgeFields],
             [context.target]
         );
 
         const nodeContext = context as QueryASTContext<Cypher.Node>;
 
         const groupedByFieldsVars = Object.fromEntries(
-            this.by.map((prop) => [prop, new Cypher.NamedVariable(prop)])
+            this.byNames.map((prop) => [prop, new Cypher.NamedVariable(prop)])
         ) as Record<string, Cypher.NamedVariable>;
         const groupedNodesVar = new Cypher.NamedVariable("groupedNodes");
         const groupedEdgesVar = new Cypher.NamedVariable("groupedEdges");
@@ -159,21 +163,19 @@ export class GroupByField extends Field {
         ];
     }
 
-    /** `WITH <grouping keys>, collect({node: target}) AS groupedNodes` */
     private buildGroupingWith(
         context: QueryASTContext<Cypher.Node>,
         groupedNodesVar: Cypher.NamedVariable
     ): Cypher.With {
-        const groupByFields: Array<[Cypher.Expr, string]> = this.by.map((prop) => [
-            this.getGroupingKeyExpression(prop, context.target),
-            prop,
+        const groupByFields: Array<[Cypher.Expr, string]> = this.by.map((attribute) => [
+            this.getGroupingKeyExpression(attribute, context.target),
+            attribute.name,
         ]);
         const groupedNodes = Cypher.collect(new Cypher.Map({ node: context.target }));
 
         return new Cypher.With(...groupByFields, [groupedNodes, groupedNodesVar]);
     }
 
-    /** `COLLECT { UNWIND groupedNodes ... RETURN {node: ...} }`, with sort and pagination applied to the edges. */
     private buildCollectEdges({
         context,
         groupedByFieldsVars,
@@ -206,7 +208,6 @@ export class GroupByField extends Field {
         );
     }
 
-    /** Subqueries and projection expression for the aggregation field, if any. */
     private buildAggregation(
         context: QueryASTContext,
         groupedNodesVar: Cypher.NamedVariable
@@ -248,13 +249,14 @@ export class GroupByField extends Field {
         return projectionMap;
     }
 
-    /** Returns the computed projection of the matching node field, or the property on the target node. */
-    private getGroupingKeyExpression(prop: string, target: Cypher.Variable): Cypher.Expr {
-        const projection = this.nodeFields.find((f) => f.alias === prop)?.getProjectionField(target);
-        if (projection && typeof projection !== "string" && projection[prop]) {
-            return projection[prop];
+    /** Cypher fields are computed in a subquery, so their result variable is used. Other fields are read from the database property. */
+    private getGroupingKeyExpression(attribute: AttributeAdapter, target: Cypher.Variable): Cypher.Expr {
+        const cypherField = this.nodeFields.find((f) => f.alias === attribute.name && f.isCypherField());
+        const projection = cypherField?.getProjectionField(target);
+        if (projection && typeof projection !== "string" && projection[attribute.name]) {
+            return projection[attribute.name]!;
         }
-        return target.property(prop);
+        return coalesceValueIfNeeded(attribute, target.property(attribute.databaseName));
     }
 
     /** Given a set of fields, generate a projection map.

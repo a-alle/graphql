@@ -600,4 +600,246 @@ describe("GroupBy query field tests", () => {
 
         expect(formatParams(result.params)).toMatchInlineSnapshot(`"{}"`);
     });
+
+    test("Group by a field with @alias that is not selected in the node", async () => {
+        const aliasedNeoSchema = new Neo4jGraphQL({
+            typeDefs: /* GraphQL */ `
+                type Movie @node @mutation(operations: []) {
+                    title: String!
+                    released: Int! @groupBy @alias(property: "year")
+                }
+            `,
+        });
+        const query = /* GraphQL */ `
+            {
+                moviesConnection {
+                    groupBy(fields: { released: true }) {
+                        edges {
+                            node {
+                                title
+                            }
+                        }
+                    }
+                }
+            }
+        `;
+
+        const result = await translateQuery(aliasedNeoSchema, query);
+
+        expect(formatCypher(result.cypher)).toMatchInlineSnapshot(`
+            "CYPHER 5
+            MATCH (this0:Movie)
+            WITH collect({node: this0}) AS edges
+            CALL (edges) {
+              UNWIND edges AS edge
+              WITH edge.node AS this0
+              RETURN collect({node: {__id: elementId(this0), __resolveType: 'Movie'}}) AS var1
+            }
+            WITH *, COLLECT {
+              CALL (edges) {
+                UNWIND edges AS edge
+                WITH edge.node AS this0
+                WITH this0.year AS released, collect({node: this0}) AS groupedNodes
+                WITH released, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
+                  RETURN {node: {title: this0.title}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released}} AS var3
+              }
+              RETURN var3
+            } AS var3
+            RETURN {edges: var1, groupBy: var3} AS this"
+        `);
+    });
+
+    test("Group by a field with @alias that is selected in the node", async () => {
+        const aliasedNeoSchema = new Neo4jGraphQL({
+            typeDefs: /* GraphQL */ `
+                type Movie @node @mutation(operations: []) {
+                    title: String!
+                    released: Int! @groupBy @alias(property: "year")
+                }
+            `,
+        });
+        const query = /* GraphQL */ `
+            {
+                moviesConnection {
+                    groupBy(fields: { released: true }) {
+                        values {
+                            released
+                        }
+                        edges {
+                            node {
+                                title
+                                released
+                            }
+                        }
+                    }
+                }
+            }
+        `;
+
+        const result = await translateQuery(aliasedNeoSchema, query);
+
+        expect(formatCypher(result.cypher)).toMatchInlineSnapshot(`
+            "CYPHER 5
+            MATCH (this0:Movie)
+            WITH collect({node: this0}) AS edges
+            CALL (edges) {
+              UNWIND edges AS edge
+              WITH edge.node AS this0
+              RETURN collect({node: {__id: elementId(this0), __resolveType: 'Movie'}}) AS var1
+            }
+            WITH *, COLLECT {
+              CALL (edges) {
+                UNWIND edges AS edge
+                WITH edge.node AS this0
+                WITH this0.year AS released, collect({node: this0}) AS groupedNodes
+                WITH released, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
+                  RETURN {node: {title: this0.title, released: released}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released}} AS var3
+              }
+              RETURN var3
+            } AS var3
+            RETURN {edges: var1, groupBy: var3} AS this"
+        `);
+    });
+
+    test("Group by a field with @alias and a field with @cypher, selected in the node", async () => {
+        const aliasedNeoSchema = new Neo4jGraphQL({
+            typeDefs: /* GraphQL */ `
+                type Movie @node @mutation(operations: []) {
+                    title: String!
+                    released: Int! @groupBy @alias(property: "year")
+                    runsUntil: Int! @groupBy @cypher(statement: "RETURN 2020 AS x", columnName: "x")
+                }
+            `,
+        });
+        const query = /* GraphQL */ `
+            {
+                moviesConnection {
+                    groupBy(fields: { released: true, runsUntil: true }) {
+                        values {
+                            released
+                            runsUntil
+                        }
+                        edges {
+                            node {
+                                title
+                                released
+                                runsUntil
+                            }
+                        }
+                    }
+                }
+            }
+        `;
+
+        const result = await translateQuery(aliasedNeoSchema, query);
+
+        expect(formatCypher(result.cypher)).toMatchInlineSnapshot(`
+            "CYPHER 5
+            MATCH (this0:Movie)
+            WITH collect({node: this0}) AS edges
+            CALL (edges) {
+              UNWIND edges AS edge
+              WITH edge.node AS this0
+              RETURN collect({node: {__id: elementId(this0), __resolveType: 'Movie'}}) AS var1
+            }
+            WITH *, COLLECT {
+              CALL (edges) {
+                UNWIND edges AS edge
+                WITH edge.node AS this0
+                CALL (this0) {
+                  CALL (this0) {
+                    WITH this0 AS this
+                    RETURN 2020 AS x
+                  }
+                  WITH x AS this2
+                  RETURN this2 AS var3
+                }
+                WITH this0.year AS released, var3 AS runsUntil, collect({node: this0}) AS groupedNodes
+                WITH released, runsUntil, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var4
+                  WITH var4.node AS this0
+                  RETURN {node: {title: this0.title, released: released, runsUntil: runsUntil}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released, runsUntil: runsUntil}} AS var5
+              }
+              RETURN var5
+            } AS var5
+            RETURN {edges: var1, groupBy: var5} AS this"
+        `);
+    });
+
+    test("Group by a field with @alias and a field with @cypher not in query groupBy, selected in the node", async () => {
+        const aliasedNeoSchema = new Neo4jGraphQL({
+            typeDefs: /* GraphQL */ `
+                type Movie @node @mutation(operations: []) {
+                    title: String!
+                    released: Int! @groupBy @alias(property: "year")
+                    runsUntil: Int! @groupBy @cypher(statement: "RETURN 2020 AS x", columnName: "x")
+                }
+            `,
+        });
+        const query = /* GraphQL */ `
+            {
+                moviesConnection {
+                    groupBy(fields: { released: true }) {
+                        values {
+                            released
+                            runsUntil
+                        }
+                        edges {
+                            node {
+                                title
+                                released
+                                runsUntil
+                            }
+                        }
+                    }
+                }
+            }
+        `;
+
+        const result = await translateQuery(aliasedNeoSchema, query);
+
+        expect(formatCypher(result.cypher)).toMatchInlineSnapshot(`
+            "CYPHER 5
+            MATCH (this0:Movie)
+            WITH collect({node: this0}) AS edges
+            CALL (edges) {
+              UNWIND edges AS edge
+              WITH edge.node AS this0
+              RETURN collect({node: {__id: elementId(this0), __resolveType: 'Movie'}}) AS var1
+            }
+            WITH *, COLLECT {
+              CALL (edges) {
+                UNWIND edges AS edge
+                WITH edge.node AS this0
+                WITH this0.year AS released, collect({node: this0}) AS groupedNodes
+                WITH released, groupedNodes, COLLECT {
+                  UNWIND groupedNodes AS var2
+                  WITH var2.node AS this0
+                  CALL (this0) {
+                    CALL (this0) {
+                      WITH this0 AS this
+                      RETURN 2020 AS x
+                    }
+                    WITH x AS this3
+                    RETURN this3 AS var4
+                  }
+                  RETURN {node: {title: this0.title, released: released, runsUntil: var4}}
+                } AS groupedEdges
+                RETURN {edges: groupedEdges, values: {released: released}} AS var5
+              }
+              RETURN var5
+            } AS var5
+            RETURN {edges: var1, groupBy: var5} AS this"
+        `);
+    });
 });
