@@ -89,97 +89,47 @@ export class GroupByField extends Field {
             [context.target]
         );
 
-        const groupedByFieldsVars = this.by.reduce(
-            (acc, prop) => {
-                acc[prop] = new Cypher.NamedVariable(prop);
-                return acc;
-            },
-            {} as Record<string, Cypher.NamedVariable>
-        );
+        const nodeContext = context as QueryASTContext<Cypher.Node>;
 
-        const edgeProjectionMap = this.createProjectionMapForEdge(
-            context as QueryASTContext<Cypher.Node>,
-            groupedByFieldsVars
-        );
-        const groupByFields: Array<[Cypher.Expr, string]> = this.by.map((prop) => [
-            this.getGroupingKeyExpression(prop, context.target as Cypher.Node),
-            prop,
-        ]);
-
-        const groupedNodes = Cypher.collect(
-            this.createProjectionMapForEdgeWithNode(context as QueryASTContext<Cypher.Node>)
-        );
+        const groupedByFieldsVars = Object.fromEntries(
+            this.by.map((prop) => [prop, new Cypher.NamedVariable(prop)])
+        ) as Record<string, Cypher.NamedVariable>;
         const groupedNodesVar = new Cypher.NamedVariable("groupedNodes");
-        const groupingWithStatement = new Cypher.With(...groupByFields, [groupedNodes, groupedNodesVar]);
-
         const groupedEdgesVar = new Cypher.NamedVariable("groupedEdges");
-        const groupedEdgeVar = new Cypher.Variable();
-        const edgeWithStatement = new Cypher.Unwind([groupedNodesVar, groupedEdgeVar]).with([
-            groupedEdgeVar.property("node"),
-            context.target,
-        ]);
-        this.addSortSubclause(context as QueryASTContext<Cypher.Node>, edgeWithStatement);
+        const aggregateResultVar = new Cypher.NamedVariable("aggregate");
+        const edgeVar = new Cypher.NamedVariable("edge");
+        const edgesVar = new Cypher.NamedVariable("edges");
 
-        let paginationWith: Cypher.With | undefined;
-        if (nodeAndEdgeSubqueriesExceptGroupByField.length) {
-            paginationWith = this.addPaginationSubclauses(new Cypher.With("*"));
-        } else {
-            this.addPaginationSubclauses(edgeWithStatement);
-        }
+        const groupingWithStatement = this.buildGroupingWith(nodeContext, groupedNodesVar);
+        const collectEdgesSubquery = this.buildCollectEdges({
+            context: nodeContext,
+            groupedByFieldsVars,
+            groupedNodesVar,
+            subqueries: nodeAndEdgeSubqueriesExceptGroupByField,
+        });
+        const aggregation = this.buildAggregation(context, groupedNodesVar);
 
         const groupByMapResult = new Cypher.Map({
             edges: groupedEdgesVar,
             values: new Cypher.Map(groupedByFieldsVars),
         });
-
-        const collectEdgesSubquery = new Cypher.Collect(
-            Cypher.utils.concat(
-                edgeWithStatement,
-                ...nodeAndEdgeSubqueriesExceptGroupByField,
-                paginationWith,
-                new Cypher.Return(edgeProjectionMap)
-            )
-        );
-
-        const aggregationSubqueries: Cypher.Clause[] = [];
-        let groupedEdgesWithStatement: Cypher.With;
-        if (this.aggregationField) {
-            const aggregateResultVar = new Cypher.NamedVariable("aggregate");
-
-            const aggregationContext = new QueryASTContext({ ...context, varTarget: groupedNodesVar });
-            aggregationSubqueries.push(
-                ...wrapSubqueriesInCypherCalls(aggregationContext, [this.aggregationField], [groupedNodesVar])
-            );
+        const groupedEdgesWithStatement = new Cypher.With(...Object.values(groupedByFieldsVars), groupedNodesVar);
+        if (aggregation) {
             groupByMapResult.set("aggregate", aggregateResultVar);
-
-            const aggregationProjection = this.aggregationField.getProjectionField(this.resultVariable) as Record<
-                string,
-                Cypher.Expr
-            >;
-            groupedEdgesWithStatement = new Cypher.With(
-                ...Object.values(groupedByFieldsVars),
-                groupedNodesVar,
-                [aggregationProjection[this.aggregationField.alias]!, aggregateResultVar],
-                [collectEdgesSubquery, groupedEdgesVar]
-            );
-        } else {
-            groupedEdgesWithStatement = new Cypher.With(...Object.values(groupedByFieldsVars), groupedNodesVar, [
-                collectEdgesSubquery,
-                groupedEdgesVar,
-            ]);
+            groupedEdgesWithStatement.addColumns([aggregation.projection, aggregateResultVar]);
         }
+        groupedEdgesWithStatement.addColumns([collectEdgesSubquery, groupedEdgesVar]);
 
-        const edgeVar = new Cypher.NamedVariable("edge");
-        const edgesVar = new Cypher.NamedVariable("edges");
-        const unwindClause = this.getUnwindClause(context as QueryASTContext<Cypher.Node>, edgeVar, edgesVar);
+        const unwindClause = this.getUnwindClause(nodeContext, edgeVar, edgesVar);
 
         let sortClause: Cypher.With | undefined;
         if (!subqueriesForGroupByField.length) {
-            this.addSortSubclause(context as QueryASTContext<Cypher.Node>, unwindClause);
+            this.addSortSubclause(nodeContext, unwindClause);
         } else {
-            sortClause = this.addSortSubclause(context as QueryASTContext<Cypher.Node>, new Cypher.With("*"));
+            sortClause = this.addSortSubclause(nodeContext, new Cypher.With("*"));
         }
 
+        const aggregationSubqueries = aggregation?.subqueries ?? [];
         let paginationClause: Cypher.With | undefined;
         if (!aggregationSubqueries.length) {
             this.addPaginationSubclauses(groupingWithStatement);
@@ -209,10 +159,71 @@ export class GroupByField extends Field {
         ];
     }
 
-    private createProjectionMapForEdgeWithNode(context: QueryASTContext<Cypher.Node>): Cypher.Map {
-        return new Cypher.Map({
-            node: context.target,
-        });
+    /** `WITH <grouping keys>, collect({node: target}) AS groupedNodes` */
+    private buildGroupingWith(
+        context: QueryASTContext<Cypher.Node>,
+        groupedNodesVar: Cypher.NamedVariable
+    ): Cypher.With {
+        const groupByFields: Array<[Cypher.Expr, string]> = this.by.map((prop) => [
+            this.getGroupingKeyExpression(prop, context.target),
+            prop,
+        ]);
+        const groupedNodes = Cypher.collect(new Cypher.Map({ node: context.target }));
+
+        return new Cypher.With(...groupByFields, [groupedNodes, groupedNodesVar]);
+    }
+
+    /** `COLLECT { UNWIND groupedNodes ... RETURN {node: ...} }`, with sort and pagination applied to the edges. */
+    private buildCollectEdges({
+        context,
+        groupedByFieldsVars,
+        groupedNodesVar,
+        subqueries,
+    }: {
+        context: QueryASTContext<Cypher.Node>;
+        groupedByFieldsVars: Record<string, Cypher.NamedVariable>;
+        groupedNodesVar: Cypher.NamedVariable;
+        subqueries: Cypher.Clause[];
+    }): Cypher.Collect {
+        const groupedEdgeVar = new Cypher.Variable();
+        const edgeWithStatement = new Cypher.Unwind([groupedNodesVar, groupedEdgeVar]).with([
+            groupedEdgeVar.property("node"),
+            context.target,
+        ]);
+        this.addSortSubclause(context, edgeWithStatement);
+
+        let paginationWith: Cypher.With | undefined;
+        if (subqueries.length) {
+            paginationWith = this.addPaginationSubclauses(new Cypher.With("*"));
+        } else {
+            this.addPaginationSubclauses(edgeWithStatement);
+        }
+
+        const edgeProjectionMap = this.createProjectionMapForEdge(context, groupedByFieldsVars);
+
+        return new Cypher.Collect(
+            Cypher.utils.concat(edgeWithStatement, ...subqueries, paginationWith, new Cypher.Return(edgeProjectionMap))
+        );
+    }
+
+    /** Subqueries and projection expression for the aggregation field, if any. */
+    private buildAggregation(
+        context: QueryASTContext,
+        groupedNodesVar: Cypher.NamedVariable
+    ): { subqueries: Cypher.Clause[]; projection: Cypher.Expr } | undefined {
+        if (!this.aggregationField) {
+            return undefined;
+        }
+
+        const aggregationContext = new QueryASTContext({ ...context, varTarget: groupedNodesVar });
+        const subqueries = wrapSubqueriesInCypherCalls(aggregationContext, [this.aggregationField], [groupedNodesVar]);
+
+        const aggregationProjection = this.aggregationField.getProjectionField(this.resultVariable) as Record<
+            string,
+            Cypher.Expr
+        >;
+
+        return { subqueries, projection: aggregationProjection[this.aggregationField.alias]! };
     }
 
     private createProjectionMapForEdge(
@@ -220,10 +231,7 @@ export class GroupByField extends Field {
         groupedByFieldsVars: Record<string, Cypher.NamedVariable>
     ): Cypher.Map {
         const edgeProjectionMap = new Cypher.Map();
-        // this.addProjectionMapForRelationshipProperties(context, edgeProjectionMap);
-
         edgeProjectionMap.set("node", this.createProjectionMapForNode(context, groupedByFieldsVars));
-        // edgeProjectionMap.set("properties", this.createProjectionMapForNode(context));
         return edgeProjectionMap;
     }
 
@@ -251,17 +259,13 @@ export class GroupByField extends Field {
 
     /** Given a set of fields, generate a projection map.
      * Computed fields that are grouping keys are projected using their variable from `groupedByFieldsVars`, as they are already computed in the grouping WITH.
-     * @param projectionMap - If provided, the new projection fields will be added to that map, instead of creating a new one
      */
     private generateProjectionMapForFields(
         fields: Field[],
         target: Cypher.Variable,
-        groupedByFieldsVars: Record<string, Cypher.NamedVariable>,
-        projectionMap?: Cypher.Map
+        groupedByFieldsVars: Record<string, Cypher.NamedVariable>
     ): Cypher.Map {
-        if (!projectionMap) {
-            projectionMap = new Cypher.Map();
-        }
+        const projectionMap = new Cypher.Map();
 
         fields.forEach((f) => {
             const p = f.getProjectionField(target);
